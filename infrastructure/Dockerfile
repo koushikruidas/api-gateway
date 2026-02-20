@@ -6,7 +6,17 @@ COPY .. .
 RUN gradle build --no-daemon -x test
 
 # Run stage
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre-jammy
+
+# Copy the certificate into the runtime image
+COPY infrastructure/koushik-ca.crt /tmp/koushik-ca.crt
+
+# Add certificate to the JRE truststore
+RUN keytool -import -alias elastic-cert \
+      -keystore $JAVA_HOME/lib/security/cacerts \
+      -file /tmp/koushik-ca.crt \
+      -storepass changeit -noprompt && \
+    rm /tmp/koushik-ca.crt
 
 # Set working directory
 WORKDIR /api-gateway
@@ -16,11 +26,14 @@ COPY --from=build /api-gateway/build/libs/*.jar api-gateway.jar
 
 # Switch to root to install curl
 USER root
-RUN apk add --no-cache curl
+RUN apt-get update \
+ && apt-get install -y curl \
+ && rm -rf /var/lib/apt/lists/*
 
 # Create a non-root user
-RUN adduser -D appuser && \
-    chown -R appuser:appuser /api-gateway
+RUN useradd -ms /bin/bash appuser \
+ && chown -R appuser:appuser /api-gateway
+
 USER appuser
 
 # Expose the Eureka server port
